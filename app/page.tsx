@@ -94,7 +94,7 @@ function CompoundCalc({ lang }: { lang: Lang }) {
     else annualRate = (1 + rInput) ** 365 - 1
     const annualRatePct = (annualRate * 100).toFixed(2)
     const n = COMP_FREQS[freqIdx].n
-    const rPer = annualRate / n
+    const rPer = Math.pow(1 + annualRate, 1 / n) - 1
     const totalYears = (parseFloat(yrs) || 0) + (parseFloat(mos) || 0) / 12
     const totalPeriods = totalYears * n
     const pmt = contrib !== 'none' ? (parseFloat(pmtAmt) || 0) * (contrib === 'withdrawal' ? -1 : 1) : 0
@@ -549,18 +549,113 @@ function ParcialCalc({ lang }: { lang: Lang }) {
           <p style={{ fontSize: 13, fontWeight: 700, color: 'var(--text2)', marginBottom: 14 }}>
             {lang === 'en' ? 'Summary' : 'Resumen'} — {lang === 'en' ? 'closing' : 'cerrando'} <span style={{ color: '#93c5fd' }}>{myPct}%</span> {lang === 'en' ? 'at TP1, running' : 'en TP1 y dejando correr'} <span style={{ color: '#60a5fa' }}>{100 - myPct}%</span>
           </p>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 12 }}>
-            {[
-              { label: lang === 'en' ? `Total if ${myPct}% closed + runner hits` : `Total si cierras ${myPct}% + runner llega`, value: usd(chosen.total), color: '#10b981', big: true },
-              { label: lang === 'en' ? 'If you closed ALL at TP1' : 'Si cerraras TODO en TP1', value: usd(closeAll), color: '#f59e0b', big: false },
-              { label: lang === 'en' ? (vsCloseAll > 0 ? '✅ More by letting it run' : '⚠️ Better to close all') : (vsCloseAll > 0 ? '✅ Ganas más dejando correr' : '⚠️ Cerrar todo da más'), value: (vsCloseAll > 0 ? '+' : '') + usd(vsCloseAll), color: vsCloseAll > 0 ? '#10b981' : vsCloseAll < 0 ? '#f43f5e' : '#f59e0b', big: false },
-            ].map(s => (
-              <div key={s.label} style={{ background: 'var(--surface2)', borderRadius: 10, padding: '14px 16px' }}>
-                <p style={{ fontSize: 10, color: 'var(--text3)', marginBottom: 6, lineHeight: 1.4 }}>{s.label}</p>
-                <p style={{ fontSize: s.big ? 26 : 20, fontWeight: 900, color: s.color }}>{s.value}</p>
-              </div>
-            ))}
-          </div>
+          {(() => {
+            const pctVsAll    = closeAll > 0 ? (vsCloseAll / closeAll) * 100 : 0
+            const pctLocked   = closeAll > 0 ? (chosen.ganAsegurada / closeAll) * 100 : 0
+            const costIfMiss  = closeAll - chosen.ganAsegurada
+            const breakEvenPct = chosen.ganRunner > 0 ? (costIfMiss / chosen.ganRunner) * 100 : 0
+            const pctRunnerOfTotal = chosen.total > 0 ? (chosen.ganRunner / chosen.total) * 100 : 0
+
+            return (
+              <>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 12, marginBottom: 16 }}>
+                  {[
+                    { label: lang === 'en' ? `Total if ${myPct}% closed + runner hits` : `Total si cierras ${myPct}% + runner llega`, value: usd(chosen.total), color: '#10b981', big: true },
+                    { label: lang === 'en' ? 'If you closed ALL at TP1' : 'Si cerraras TODO en TP1', value: usd(closeAll), color: '#f59e0b', big: false },
+                    { label: lang === 'en' ? (vsCloseAll > 0 ? `✅ +${pctVsAll.toFixed(1)}% more by running` : vsCloseAll < 0 ? `⚠️ Closing all gives ${Math.abs(pctVsAll).toFixed(1)}% more` : '— No difference') : (vsCloseAll > 0 ? `✅ Ganas ${pctVsAll.toFixed(1)}% más dejando correr` : vsCloseAll < 0 ? `⚠️ Cerrar todo da ${Math.abs(pctVsAll).toFixed(1)}% más` : '— Sin diferencia'), value: (vsCloseAll > 0 ? '+' : '') + usd(vsCloseAll), color: vsCloseAll > 0 ? '#10b981' : vsCloseAll < 0 ? '#f43f5e' : '#f59e0b', big: false },
+                  ].map(s => (
+                    <div key={s.label} style={{ background: 'var(--surface2)', borderRadius: 10, padding: '14px 16px' }}>
+                      <p style={{ fontSize: 10, color: 'var(--text3)', marginBottom: 6, lineHeight: 1.4 }}>{s.label}</p>
+                      <p style={{ fontSize: s.big ? 26 : 20, fontWeight: 900, color: s.color }}>{s.value}</p>
+                    </div>
+                  ))}
+                </div>
+
+                {myPct < 100 && (
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginBottom: 16 }}>
+                    <div style={{ background: 'rgba(16,185,129,0.07)', border: '1px solid rgba(16,185,129,0.2)', borderRadius: 10, padding: '12px 14px' }}>
+                      <p style={{ fontSize: 10, color: '#6ee7b7', fontWeight: 600, marginBottom: 4, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                        {lang === 'en' ? `🔒 Secured gain (runner fails)` : `🔒 Ganancia asegurada (runner no llega)`}
+                      </p>
+                      <p style={{ fontSize: 20, fontWeight: 900, color: '#10b981' }}>{usd(chosen.ganAsegurada)}</p>
+                      <p style={{ fontSize: 11, color: 'var(--text3)', marginTop: 4 }}>
+                        {lang === 'en'
+                          ? `${pctLocked.toFixed(0)}% of closing all — you give up ${usd(costIfMiss)} if price reverses before 1:${rrRunner}R`
+                          : `${pctLocked.toFixed(0)}% de lo que cerrar todo te daría — sacrificas ${usd(costIfMiss)} si el precio se da vuelta antes de 1:${rrRunner}R`}
+                      </p>
+                    </div>
+                    <div style={{ background: 'rgba(99,102,241,0.07)', border: '1px solid rgba(99,102,241,0.2)', borderRadius: 10, padding: '12px 14px' }}>
+                      <p style={{ fontSize: 10, color: '#a78bfa', fontWeight: 600, marginBottom: 4, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                        {lang === 'en' ? `📊 Runner break-even` : `📊 Break-even del runner`}
+                      </p>
+                      <p style={{ fontSize: 20, fontWeight: 900, color: '#818cf8' }}>{breakEvenPct.toFixed(0)}% {lang === 'en' ? 'of the time' : 'de las veces'}</p>
+                      <p style={{ fontSize: 11, color: 'var(--text3)', marginTop: 4 }}>
+                        {lang === 'en'
+                          ? `Runner must hit 1:${rrRunner}R at least that % to beat closing all — ${pctRunnerOfTotal.toFixed(0)}% of total comes from runner`
+                          : `El runner tiene que llegar a 1:${rrRunner}R al menos ese % para que valga más que cerrar todo — ${pctRunnerOfTotal.toFixed(0)}% del total viene del runner`}
+                      </p>
+                    </div>
+                  </div>
+                )}
+
+                <div style={{ padding: '14px 16px', background: 'rgba(255,255,255,0.03)', borderRadius: 10, border: '1px solid rgba(255,255,255,0.06)' }}>
+                  {vsCloseAll > 0 ? (
+                    <p style={{ fontSize: 12, color: 'var(--text2)', lineHeight: 1.75, margin: 0 }}>
+                      {lang === 'en' ? (
+                        <>
+                          If the runner hits 1:{rrRunner}R you would earn{' '}
+                          <strong style={{ color: '#10b981' }}>{usd(vsCloseAll)} more (+{pctVsAll.toFixed(1)}%)</strong> than closing all at TP1.
+                          You already have <strong style={{ color: '#6ee7b7' }}>{usd(chosen.ganAsegurada)}</strong> secured ({pctLocked.toFixed(0)}% of TP1 full close).
+                          If price reverses before 1:{rrRunner}R, you only miss{' '}
+                          <strong style={{ color: '#f87171' }}>{usd(costIfMiss)}</strong> — not a loss, just reduced gain.{' '}
+                          <strong style={{ color: '#a78bfa' }}>The runner must hit at least {breakEvenPct.toFixed(0)}% of the time</strong>{' '}
+                          for this strategy to outperform full close on average. If your history shows price travels past 1:{rrPartial}R that often, letting it run has mathematical edge.
+                        </>
+                      ) : (
+                        <>
+                          Si el runner llega a 1:{rrRunner}R ganarías{' '}
+                          <strong style={{ color: '#10b981' }}>{usd(vsCloseAll)} más (+{pctVsAll.toFixed(1)}%)</strong> que cerrando todo en TP1.
+                          De entrada ya tienes asegurados <strong style={{ color: '#6ee7b7' }}>{usd(chosen.ganAsegurada)}</strong> ({pctLocked.toFixed(0)}% de TP1 completo).
+                          Si el precio revierte antes de 1:{rrRunner}R, solo dejarás de ganar{' '}
+                          <strong style={{ color: '#f87171' }}>{usd(costIfMiss)}</strong> respecto a haber cerrado todo — no es una pérdida, sino ganancia reducida.{' '}
+                          <strong style={{ color: '#a78bfa' }}>El runner debe llegar al menos el {breakEvenPct.toFixed(0)}% de las veces</strong>{' '}
+                          para que esta estrategia supere en promedio al cierre total. Si en tu historial el precio viaja más allá de 1:{rrPartial}R con esa frecuencia, dejar correr tiene ventaja matemática.
+                        </>
+                      )}
+                    </p>
+                  ) : vsCloseAll < 0 ? (
+                    <p style={{ fontSize: 12, color: 'var(--text2)', lineHeight: 1.75, margin: 0 }}>
+                      {lang === 'en' ? (
+                        <>
+                          With these parameters, closing all at TP1 generates{' '}
+                          <strong style={{ color: '#f59e0b' }}>{usd(Math.abs(vsCloseAll))} more ({Math.abs(pctVsAll).toFixed(1)}%)</strong>{' '}
+                          than partial closes. The gap between TP1 (1:{rrPartial}R) and TP2 (1:{rrRunner}R) is too small to compensate for the risk:
+                          you would only secure <strong style={{ color: '#f87171' }}>{usd(chosen.ganAsegurada)}</strong> ({pctLocked.toFixed(0)}% of closing all) if the runner fails,
+                          sacrificing <strong style={{ color: '#f87171' }}>{usd(costIfMiss)}</strong>.{' '}
+                          To make it worthwhile, increase the runner RR (currently 1:{rrRunner}R) or lower the % you close at TP1.
+                        </>
+                      ) : (
+                        <>
+                          Con estos parámetros, cerrar todo en TP1 genera{' '}
+                          <strong style={{ color: '#f59e0b' }}>{usd(Math.abs(vsCloseAll))} más ({Math.abs(pctVsAll).toFixed(1)}%)</strong>{' '}
+                          que hacer parciales. La diferencia entre TP1 (1:{rrPartial}R) y TP2 (1:{rrRunner}R) es demasiado pequeña para compensar el riesgo:
+                          asegurarías solo <strong style={{ color: '#f87171' }}>{usd(chosen.ganAsegurada)}</strong> ({pctLocked.toFixed(0)}% de lo que te daría cerrar todo) si el runner falla,
+                          sacrificando <strong style={{ color: '#f87171' }}>{usd(costIfMiss)}</strong>.{' '}
+                          Para que valga la pena, sube el RR del runner (actualmente 1:{rrRunner}R) o baja el porcentaje que cierras en TP1.
+                        </>
+                      )}
+                    </p>
+                  ) : (
+                    <p style={{ fontSize: 12, color: 'var(--text2)', lineHeight: 1.75, margin: 0 }}>
+                      {lang === 'en'
+                        ? `With this percentage the expected result is identical to closing all. Adjust the % or runner RR to tip the balance.`
+                        : `Con este porcentaje el resultado esperado es idéntico a cerrar todo. Ajusta el % o el RR del runner para inclinarte hacia un lado u otro.`}
+                    </p>
+                  )}
+                </div>
+              </>
+            )
+          })()}
         </div>
       </div>
     </div>
